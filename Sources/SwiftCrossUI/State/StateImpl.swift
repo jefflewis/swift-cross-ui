@@ -54,6 +54,31 @@ struct StateImpl<Storage: StateStorageProtocol> {
         )
     }
 
+    /// Like ``wrappedValue``'s getter, but also records the read for
+    /// ``StateReads`` if one is currently tracking.
+    var trackedValue: Storage.Value {
+        let storage = storage
+        recordStateRead(storage.didChange)
+        return storage.value
+    }
+
+    /// Like ``projectedValue``, but every `get` through the binding (or any
+    /// binding derived from it) records the read for ``StateReads`` if one is
+    /// tracking at that moment. Writes are never recorded.
+    var trackedProjectedValue: Binding<Storage.Value> {
+        let storage = storage
+        return Binding(
+            get: {
+                recordStateRead(storage.didChange)
+                return storage.value
+            },
+            set: { newValue in
+                storage.value = newValue
+                storage.postSet()
+            }
+        )
+    }
+
     func update(with environment: EnvironmentValues, previousValue: Self?) {
         if let previousValue {
             storage = previousValue.storage

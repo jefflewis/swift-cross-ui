@@ -26,12 +26,12 @@ public struct State<Value>: ObservableProperty {
 
     /// Accesses the underlying value of this `State`.
     public var wrappedValue: Value {
-        get { implementation.wrappedValue }
+        get { implementation.trackedValue }
         nonmutating set { implementation.wrappedValue = newValue }
     }
 
     /// Returns a ``Binding`` to this state.
-    public var projectedValue: Binding<Value> { implementation.projectedValue }
+    public var projectedValue: Binding<Value> { implementation.trackedProjectedValue }
 
     /// Creates a `State` given an initial value.
     ///
@@ -44,6 +44,8 @@ public struct State<Value>: ObservableProperty {
         implementation.update(with: environment, previousValue: previousValue?.implementation)
     }
 }
+
+extension State: ReadTrackedState {}
 
 extension State {
     // NB: `ExpressibleByNilLiteral` is what SwiftUI checks for too.

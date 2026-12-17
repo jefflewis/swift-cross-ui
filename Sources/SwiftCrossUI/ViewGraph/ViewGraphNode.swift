@@ -53,6 +53,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
     /// A cancellable handle to the view's state property observations.
     private var cancellables: [Cancellable]
+    private let stateReads = StateReads()
 
     /// The environment most recently provided by this node's parent.
     private var parentEnvironment: EnvironmentValues
@@ -94,25 +95,24 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
         dynamicPropertyUpdater.update(view, with: viewEnvironment, previousValue: nil)
 
-        self.children = self.observe(with: backend) {
-            view.children(
-                backend: backend,
-                snapshots: childSnapshots,
-                environment: viewEnvironment
-            )
+        // The default asWidget evaluates body too. Keep those reads out
+        // of the parent's scope during recursive node construction.
+        let widget = stateReads.track {
+            self.children = self.observe(with: backend) {
+                view.children(
+                    backend: backend,
+                    snapshots: childSnapshots,
+                    environment: viewEnvironment
+                )
+            }
+            return view.asWidget(children, backend: backend)
         }
-
-        // Then create the widget for the view itself
-        let widget = view.asWidget(
-            children,
-            backend: backend
-        )
         _widget = widget
 
         let tag = String(String(describing: NodeView.self).split(separator: "<")[0])
         backend.tag(widget: widget, as: tag)
 
-        // Update the view and its children when state changes (children are always updated first).
+        // Legacy wrappers can publish without a tracked getter.
         forEachField(of: view) { name, _, fieldValue in
             #if DEBUG
                 if name == "state", fieldValue is ObservableObject {
@@ -126,7 +126,9 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 }
             #endif
 
-            guard let value = fieldValue as? any ObservableProperty else {
+            guard let value = fieldValue as? any ObservableProperty,
+                !(value is ReadTrackedState)
+            else {
                 return // i.e. continue
             }
 
@@ -236,14 +238,16 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
 
         dynamicPropertyUpdater.update(view, with: viewEnvironment, previousValue: previousView)
 
-        let result = self.observe(with: backend) {
-            view.computeLayout(
-                widget,
-                children: children,
-                proposedSize: proposedSize,
-                environment: viewEnvironment,
-                backend: backend
-            )
+        let result = stateReads.track {
+            self.observe(with: backend) {
+                view.computeLayout(
+                    widget,
+                    children: children,
+                    proposedSize: proposedSize,
+                    environment: viewEnvironment,
+                    backend: backend
+                )
+            }
         }
 
         // We assume that the view's sizing behaviour won't change between consecutive
@@ -293,13 +297,18 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
             )
         }
 
-        view.commit(
-            widget,
-            children: children,
-            layout: currentLayout,
-            environment: parentEnvironment,
-            backend: backend
-        )
+        stateReads.trackCommit {
+            view.commit(
+                widget,
+                children: children,
+                layout: currentLayout,
+                environment: parentEnvironment,
+                backend: backend
+            )
+        }
+        stateReads.subscribe(backend: backend) { [weak self] in
+            self?.bottomUpUpdate()
+        }
         resultCache = [:]
 
         backend.showUpdate(of: widget)

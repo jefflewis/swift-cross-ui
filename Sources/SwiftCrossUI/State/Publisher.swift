@@ -20,12 +20,10 @@ public class Publisher {
         var exponentiallySmoothedUpdateLength: Double = 0
     }
 
-    private let updateStatistics = UpdateStatistics()
 
-    private let serialUpdateHandlingQueue = DispatchQueue(
+    let serialUpdateHandlingQueue = DispatchQueue(
         label: "serial update handling"
     )
-    private let semaphore = DispatchSemaphore(value: 1)
 
     /// Creates a new independent publisher.
     public init() {}
@@ -98,9 +96,10 @@ public class Publisher {
         backend: Backend,
         action: @escaping @MainActor @Sendable () -> Void
     ) -> Cancellable {
-        let semaphore = self.semaphore
+        // Coalesce bursts for one reader, never distinct readers of a shared binding.
+        let semaphore = DispatchSemaphore(value: 1)
         let serialUpdateHandlingQueue = self.serialUpdateHandlingQueue
-        let updateStatistics = self.updateStatistics
+        let updateStatistics = UpdateStatistics()
         return observe {
             // Only allow one update to wait at a time.
             guard semaphore.wait(timeout: .now()) == .success else {
