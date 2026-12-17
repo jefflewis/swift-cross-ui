@@ -362,6 +362,12 @@ let package = Package(
             dependencies: []
         ),
         .target(name: "DummyBackend", dependencies: ["SwiftCrossUI"]),
+        .executableTarget(
+            name: "StateUpdateBenchmark",
+            dependencies: ["SwiftCrossUI", "DummyBackend"] + additionalLayoutPerformanceBenchmarkDependencies,
+            path: "Benchmarks/StateUpdateBenchmark",
+            swiftSettings: layoutPerformanceSwiftSettings
+        ),
 
         .executableTarget(
             name: "LayoutPerformanceBenchmark",
