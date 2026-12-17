@@ -42,6 +42,8 @@ public struct EnvironmentValues {
     /// events can propagate.
     @_spi(Backends) public var onResize: @MainActor (_ newSize: ViewSize) -> Void
 
+    let updateScheduler: UIUpdateScheduler
+
     /// Backing storage for extensible subscript
     private var values: [ObjectIdentifier: Any]
 
@@ -205,6 +207,7 @@ public struct EnvironmentValues {
     ///   - backend: The app's backend.
     @_spi(Backends) public init<Backend: BaseAppBackend>(backend: Backend) {
         self.backend = backend
+        updateScheduler = UIUpdateScheduler(backend: backend)
 
         onResize = { _ in }
         values = [:]

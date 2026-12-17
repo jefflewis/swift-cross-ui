@@ -55,6 +55,18 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
     private var cancellables: [Cancellable]
     private let stateReads = StateReads()
 
+    // Only live subscriptions retain this target. Dropping the last one
+    // also invalidates any work still waiting in the shared scheduler.
+    private weak var subscribedUpdate: UIUpdate?
+    private var stateUpdate: UIUpdate {
+        if let subscribedUpdate { return subscribedUpdate }
+        let update = UIUpdate(parentEnvironment.updateScheduler) { [weak self] in
+            self?.bottomUpUpdate()
+        }
+        subscribedUpdate = update
+        return update
+    }
+
     /// The environment most recently provided by this node's parent.
     private var parentEnvironment: EnvironmentValues
 
@@ -132,10 +144,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 return // i.e. continue
             }
 
-            let cancellable = value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
-                self?.bottomUpUpdate()
-            }
-            cancellables.append(cancellable)
+            cancellables.append(value.didChange.observe(with: stateUpdate.request))
         }
     }
 
@@ -306,9 +315,7 @@ public class ViewGraphNode<NodeView: View, Backend: BaseAppBackend>: ModelObserv
                 backend: backend
             )
         }
-        stateReads.subscribe(backend: backend) { [weak self] in
-            self?.bottomUpUpdate()
-        }
+        stateReads.subscribe(stateUpdate)
         resultCache = [:]
 
         backend.showUpdate(of: widget)

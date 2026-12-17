@@ -69,6 +69,9 @@ class _App<AppRoot: App>: ModelObserver {
 
             dynamicPropertyUpdater.update(app, with: environment, previousValue: nil)
 
+            let update = UIUpdate(environment.updateScheduler) { [weak self] in
+                self?.refreshSceneGraph()
+            }
             forEachField(of: app) { name, _, fieldValue in
                 #if DEBUG
                     if name == "state", fieldValue is ObservableObject {
@@ -86,11 +89,7 @@ class _App<AppRoot: App>: ModelObserver {
                     return // i.e. continue
                 }
 
-                let cancellable =
-                    value.didChange.observeAsUIUpdater(backend: backend) { [weak self] in
-                        self?.refreshSceneGraph()
-                    }
-                cancellables.append(cancellable)
+                cancellables.append(value.didChange.observe(with: update.request))
             }
 
             let body = self.observe(with: backend) { app.body }

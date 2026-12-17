@@ -3,9 +3,7 @@ import Foundation
 
 @testable import SwiftCrossUI
 
-#if canImport(AppKitBackend)
-    @testable import AppKitBackend
-#endif
+import DummyBackend
 
 @Suite("Publisher-related tests")
 struct PublisherTests {
@@ -74,61 +72,67 @@ struct PublisherTests {
         #expect(!observedChange, "Expected mutation not to trigger cancelled observation")
     }
 
-    #if canImport(AppKitBackend)
-        // TODO: Create mock backend so that this can be tested on all platforms. There's
-        //   nothing AppKit-specific about it.
-        @Test("Ensure that Publisher.observeAsUIUpdater throttles observations")
-        func testThrottledPublisherObservation() async {
-            class MyState: SwiftCrossUI.ObservableObject {
-                @SwiftCrossUI.Published
-                var count = 0
+    @MainActor
+    @Test("A burst queues once per reader, merging the last animation including nil")
+    func sharedReaders() async {
+        let scheduler = UIUpdateScheduler(backend: DummyBackend())
+        let first = Publisher()
+        let second = Publisher()
+        var durations: [TimeInterval?] = []
+        var independent = 0
+        let target = UIUpdate(scheduler) { durations.append(Animation.current?.duration) }
+        let subscriptions = [
+            first.observe(with: target.request),
+            second.observe(with: target.request),
+            first.observe(with: UIUpdate(scheduler) { independent += 1 }.request),
+        ]
+        defer { withExtendedLifetime(subscriptions) {} }
+        for _ in 0..<256 { first.send() }
+        withAnimation(.linear(duration: 2)) { second.send() }
+        await scheduler.finishTurn()
+        #expect(durations == [2])
+        #expect(independent == 1)
+        withAnimation(.default) { first.send() }
+        second.send()
+        await scheduler.finishTurn()
+        #expect(durations == [2, nil])
+        #expect(independent == 2)
+    }
+
+    @MainActor
+    @Test("An in-flight write is delivered after the current batch; a queued reader sees the latest value")
+    func reentrantWrites() async {
+        let scheduler = UIUpdateScheduler(backend: DummyBackend())
+        let publisher = Publisher()
+        var values: [Int] = []
+        var value = 1
+        let later = UIUpdate(scheduler) { values.append(value * 10) }
+        let token = publisher.observe(with: UIUpdate(scheduler) {
+            values.append(value)
+            if value == 1 {
+                value = 2
+                publisher.send()
+                later.request()
             }
+        }.request)
+        defer { withExtendedLifetime(token) {} }
+        publisher.send()
+        later.request()
+        await scheduler.finishTurn()
+        await scheduler.finishTurn()
+        #expect(values == [1, 20, 2])
+    }
 
-            /// A thread-safe count.
-            actor Count {
-                var count = 0
-
-                func update(_ action: (Int) -> Int) {
-                    count = action(count)
-                }
-            }
-
-            // Number of mutations to perform
-            let mutationCount = 20
-            // Length of each fake state update
-            let updateDuration = 0.02
-            // Delay between observation-causing state mutations
-            let mutationGap = 0.01
-
-            let state = MyState()
-            let updateCount = Count()
-
-            let backend = await AppKitBackend()
-            let cancellable = state.didChange.observeAsUIUpdater(backend: backend) {
-                Task {
-                    await updateCount.update { $0 + 1 }
-                }
-                // Simulate an update of duration `updateDuration` seconds
-                Thread.sleep(forTimeInterval: updateDuration)
-            }
-            _ = cancellable // Silence warning about cancellable being unused
-
-            let start = ProcessInfo.processInfo.systemUptime
-            for _ in 0..<mutationCount {
-                state.count += 1
-                try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 * mutationGap))
-            }
-            let elapsed = ProcessInfo.processInfo.systemUptime - start
-
-            // Compute percentage of main thread's time taken up by updates.
-            let ratio = Double(await updateCount.count) * updateDuration / elapsed
-            #expect(
-                ratio <= 0.85,
-                """
-                Expected throttled updates to take under 85% of the main \
-                thread's time. Took \(Int(ratio * 100))%
-                """
-            )
-        }
-    #endif
+    @MainActor
+    @Test("A queued subscription cannot run after its last owner goes away")
+    func cancelledBeforeDrain() async {
+        let scheduler = UIUpdateScheduler(backend: DummyBackend())
+        let publisher = Publisher()
+        var count = 0
+        let token = publisher.observe(with: UIUpdate(scheduler) { count += 1 }.request)
+        publisher.send()
+        token.cancel()
+        await scheduler.finishTurn()
+        #expect(count == 0)
+    }
 }

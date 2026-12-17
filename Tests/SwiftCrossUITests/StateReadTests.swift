@@ -1,22 +1,18 @@
-import Dispatch
 import Testing
 import DummyBackend
 @testable @_spi(Backends) import SwiftCrossUI
 
-extension Publisher {
-    // DummyBackend enqueues on DispatchQueue.main. Follow the same two hops,
-    // after every handler scheduled by the synchronous send().
-    func drainUpdates() async {
+extension UIUpdateScheduler {
+    /// A FIFO sentinel on the real scheduler, not a timing assumption about the backend.
+    @MainActor func finishTurn() async {
+        var marker: UIUpdate?
         await withCheckedContinuation { done in
-            serialUpdateHandlingQueue.async {
-                DispatchQueue.main.async { done.resume() }
-            }
+            marker = UIUpdate(self) { done.resume() }
+            marker?.request()
         }
+        withExtendedLifetime(marker) {}
     }
 }
-
-// A node must only update for state its own body read. Body counts are compared relatively;
-// updates are awaited with `Publisher.drainUpdates()`.
 
 @MainActor
 private final class Probe {
@@ -65,11 +61,6 @@ private struct Owner: View {
     @State var useA = true
     @State var shows = true
 
-    func drain() async {
-        let all = [_value, _other, _unread, _title, _useA, _shows] as [any ObservableProperty]
-        for property in all { await property.didChange.drainUpdates() }
-    }
-
     var body: some View {
         let _ = probe.tick("owner")
         VStack {
@@ -101,7 +92,7 @@ private final class Rig {
     /// Mutates state, awaits all updates, returns the bodies that reran.
     func change(_ edit: (Owner) -> Void) async -> Set<String> {
         edit(node.view)
-        await node.view.drain()
+        await ViewGraphHelpers.environment.updateScheduler.finishTurn()
         defer { snapshot = probe.counts }
         return Set(probe.counts.filter { $0.value > snapshot[$0.key, default: 0] }.keys)
     }
@@ -152,6 +143,34 @@ struct StateReadTests {
     }
 
     @MainActor
+    @Test("Two state properties dirty one view only once per turn")
+    func multipleInputs() async {
+        struct Pair: View {
+            let probe: Probe
+            @State var a = 1
+            @State var b = 1
+            var body: some View {
+                let _ = probe.tick("pair")
+                Text("\(a):\(b)")
+            }
+        }
+        let probe = Probe()
+        let node = ViewGraphHelpers.committedNode(for: Pair(probe: probe))
+        let label = node.widget.firstWidget(ofType: DummyBackend.TextView.self)
+        probe.counts.removeAll()
+        node.view.a = 2
+        await ViewGraphHelpers.environment.updateScheduler.finishTurn()
+        let single = probe.counts["pair"]
+        #expect(label?.content == "2:1")
+        probe.counts.removeAll()
+        node.view.a = 3
+        node.view.b = 4
+        await ViewGraphHelpers.environment.updateScheduler.finishTurn()
+        #expect(label?.content == "3:4")
+        #expect(probe.counts["pair"] == single)
+    }
+
+    @MainActor
     @Test("Growing a reader still propagates a changed size to its parent")
     func resize() async {
         struct Bar: View {
@@ -161,7 +180,6 @@ struct StateReadTests {
         struct Chart: View {
             @State var width = 40.0
             var body: some View { Bar(width: $width) }
-            func drain() async { await _width.didChange.drainUpdates() }
         }
 
         var sizes: [ViewSize] = []
@@ -171,7 +189,7 @@ struct StateReadTests {
         _ = node.commit()
         #expect(initial.size.width == 40)
         node.view.width = 120
-        await node.view.drain()
+        await ViewGraphHelpers.environment.updateScheduler.finishTurn()
         #expect(sizes.last?.width == 120)
     }
 

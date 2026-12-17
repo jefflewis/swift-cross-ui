@@ -41,8 +41,8 @@ the backend is ready. The rest of the setup phase involves:
 - Computing the root environment
 - Instantiating any ``Environment`` properties on the app struct via
   `updateDynamicProperties(of:previousValue:environment:)`
-- Observing any ``State`` properties on the app struct using `Mirror` and
-  `observeAsUIUpdater(backend:action:)` (which handles basic update debouncing)
+- Observing the app's ``State`` properties and coalescing their changes into
+  one scene refresh per backend update turn
 - Creating the root scene graph node
 - Listening for environment changes (e.g. system theme changes)
 - Updating the root scene graph node

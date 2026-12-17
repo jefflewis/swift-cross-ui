@@ -56,7 +56,7 @@ private struct Tracks: View {
 
     func change(_ value: Bool, animation: Animation?) async {
         withAnimation(animation) { first = value }
-        await _first.didChange.drainUpdates()
+        await ViewGraphHelpers.environment.updateScheduler.finishTurn()
     }
 }
 

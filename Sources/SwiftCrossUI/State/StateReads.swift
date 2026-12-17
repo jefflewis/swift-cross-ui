@@ -104,14 +104,8 @@ final class StateReads {
         return body()
     }
 
-    /// Reconciles subscriptions with the captured read set: subscriptions to
-    /// publishers still read are kept (with their original `action`), new ones
-    /// are created via ``Publisher/observeAsUIUpdater(backend:action:)``, and
-    /// stale ones are cancelled. Subscriptions are released when `self` deinits.
-    func subscribe<B: BaseAppBackend>(
-        backend: B,
-        action: @escaping @MainActor @Sendable () -> Void
-    ) {
+    /// Request the node's shared target only when installing a new subscription.
+    func subscribe(_ update: @autoclosure () -> UIUpdate) {
         startsNewCycle = true
         let reads = frame.publishers
 
@@ -129,7 +123,7 @@ final class StateReads {
             subscriptions.append(
                 Subscription(
                     publisher: publisher,
-                    cancellable: publisher.observeAsUIUpdater(backend: backend, action: action)
+                    cancellable: publisher.observe(with: update().request)
                 )
             )
         }
