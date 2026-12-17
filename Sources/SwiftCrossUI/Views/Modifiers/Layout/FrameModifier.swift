@@ -123,12 +123,12 @@ struct StrictFrameView<Child: View>: TypeSafeView {
         backend: Backend,
         snapshots: [ViewGraphSnapshotter.NodeSnapshot]?,
         environment: EnvironmentValues
-    ) -> TupleViewChildren1<Child> {
-        body.children(backend: backend, snapshots: snapshots, environment: environment)
+    ) -> FrameChildren<Child> {
+        FrameChildren(body.view0, backend: backend, snapshots: snapshots, environment: environment)
     }
 
     func asWidget<Backend: BaseAppBackend>(
-        _ children: TupleViewChildren1<Child>,
+        _ children: FrameChildren<Child>,
         backend: Backend
     ) -> Backend.Widget {
         let container = backend.createContainer()
@@ -138,7 +138,7 @@ struct StrictFrameView<Child: View>: TypeSafeView {
 
     func computeLayout<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
-        children: TupleViewChildren1<Child>,
+        children: FrameChildren<Child>,
         proposedSize: ProposedViewSize,
         environment: EnvironmentValues,
         backend: Backend
@@ -169,7 +169,7 @@ struct StrictFrameView<Child: View>: TypeSafeView {
 
     func commit<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
-        children: TupleViewChildren1<Child>,
+        children: FrameChildren<Child>,
         layout: ViewLayoutResult,
         environment: EnvironmentValues,
         backend: Backend
@@ -182,7 +182,7 @@ struct StrictFrameView<Child: View>: TypeSafeView {
             in: frameSize.vector
         )
         backend.setSize(of: widget, to: frameSize.vector)
-        backend.setPosition(ofChildAt: 0, in: widget, to: childPosition)
+        children.place(at: childPosition, in: widget, backend: backend)
     }
 }
 
@@ -224,12 +224,12 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
         backend: Backend,
         snapshots: [ViewGraphSnapshotter.NodeSnapshot]?,
         environment: EnvironmentValues
-    ) -> TupleViewChildren1<Child> {
-        body.children(backend: backend, snapshots: snapshots, environment: environment)
+    ) -> FrameChildren<Child> {
+        FrameChildren(body.view0, backend: backend, snapshots: snapshots, environment: environment)
     }
 
     func asWidget<Backend: BaseAppBackend>(
-        _ children: TupleViewChildren1<Child>,
+        _ children: FrameChildren<Child>,
         backend: Backend
     ) -> Backend.Widget {
         let container = backend.createContainer()
@@ -262,7 +262,7 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
 
     func computeLayout<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
-        children: TupleViewChildren1<Child>,
+        children: FrameChildren<Child>,
         proposedSize: ProposedViewSize,
         environment: EnvironmentValues,
         backend: Backend
@@ -309,7 +309,7 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
 
     func commit<Backend: BaseAppBackend>(
         _ widget: Backend.Widget,
-        children: TupleViewChildren1<Child>,
+        children: FrameChildren<Child>,
         layout: ViewLayoutResult,
         environment: EnvironmentValues,
         backend: Backend
@@ -352,6 +352,6 @@ struct FlexibleFrameView<Child: View>: TypeSafeView {
             in: frameSize.vector
         )
         backend.setSize(of: widget, to: frameSize.vector)
-        backend.setPosition(ofChildAt: 0, in: widget, to: childPosition)
+        children.place(at: childPosition, in: widget, backend: backend)
     }
 }

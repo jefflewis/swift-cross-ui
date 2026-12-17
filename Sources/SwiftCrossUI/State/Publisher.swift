@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import Mutex
 
 /// A type that produces valueless observations.
 public class Publisher {
@@ -98,9 +99,13 @@ public class Publisher {
     ) -> Cancellable {
         // Coalesce bursts for one reader, never distinct readers of a shared binding.
         let semaphore = DispatchSemaphore(value: 1)
+        let pendingAnimation = Mutex<Animation?>(nil)
         let serialUpdateHandlingQueue = self.serialUpdateHandlingQueue
         let updateStatistics = UpdateStatistics()
         return observe {
+            // A merged notification still replaces the transaction: the
+            // ensuing body reads the latest state, not the first write.
+            pendingAnimation.withLock { $0 = Animation.current }
             // Only allow one update to wait at a time.
             guard semaphore.wait(timeout: .now()) == .success else {
                 // It's a bit of a hack but we just reuse the serial update handling queue
@@ -128,7 +133,11 @@ public class Publisher {
                     // Run the closure and while we're at it measure how long it takes
                     // so that we can use it when throttling if updates start backing up.
                     let start = ProcessInfo.processInfo.systemUptime
-                    action()
+                    let animation = pendingAnimation.withLock { pending -> Animation? in
+                        defer { pending = nil }
+                        return pending
+                    }
+                    withAnimation(animation, action)
                     let elapsed = ProcessInfo.processInfo.systemUptime - start
 
                     // I chose exponential smoothing because it's simple to compute, doesn't

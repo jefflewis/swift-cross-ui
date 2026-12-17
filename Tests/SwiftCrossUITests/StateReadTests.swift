@@ -3,7 +3,7 @@ import Testing
 import DummyBackend
 @testable @_spi(Backends) import SwiftCrossUI
 
-private extension Publisher {
+extension Publisher {
     // DummyBackend enqueues on DispatchQueue.main. Follow the same two hops,
     // after every handler scheduled by the synchronous send().
     func drainUpdates() async {

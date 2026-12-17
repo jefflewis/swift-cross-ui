@@ -65,11 +65,14 @@ extension ModelObserver {
         return ObservationPolyfillCore.withObservationTracking {
             computation()
         } onChange: { [backend, weak self] in
+            let animation = Animation.current
             backend.runInMainThread {
                 guard
                     self?.currentViewModelObservationID == observationTrackingID
                 else { return }
-                self?.viewModelDidChange(backend: backend)
+                withAnimation(animation) {
+                    self?.viewModelDidChange(backend: backend)
+                }
             }
         }
     }
