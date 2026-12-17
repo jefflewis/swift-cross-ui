@@ -19,6 +19,7 @@ private final class Run {
     let backend: Toolkit
     let rows = Int(ProcessInfo.processInfo.environment["SCUI_ROWS"] ?? "") ?? 16
     let samples = Int(ProcessInfo.processInfo.environment["SCUI_SAMPLES"] ?? "") ?? 40
+    let writes = Int(ProcessInfo.processInfo.environment["SCUI_WRITES"] ?? "") ?? 1
     let warmup = 5
     var node: ViewGraphNode<Content, Toolkit>!
     var environment: EnvironmentValues!
@@ -34,7 +35,7 @@ private final class Run {
 
     init(_ backend: Toolkit) {
         self.backend = backend
-        precondition(rows >= 3 && samples > 0)
+        precondition(rows >= 3 && samples > 0 && writes > 0)
     }
 
     func start() {
@@ -63,7 +64,7 @@ private final class Run {
             durations.sort()
             let result: [String: Any] = [
                 "backend": String(describing: Toolkit.self), "rows": rows, "readers": readers,
-                "samples": samples, "ownerBodies": ownerBodies, "rowBodies": bodies,
+                "samples": samples, "writes": writes, "ownerBodies": ownerBodies, "rowBodies": bodies,
                 "rowLayouts": layouts, "rowCommits": commits,
                 "p50_us": Double(durations[(samples - 1) / 2]) / 1000,
                 "p95_us": Double(durations[(samples * 95 + 99) / 100 - 1]) / 1000,
@@ -88,6 +89,9 @@ private final class Run {
         step += 1
         pending = Set(0..<readers)
         started = DispatchTime.now().uptimeNanoseconds
+        // Only the final value can acknowledge this step. Intermediate writes
+        // exercise merging without ever satisfying the completion condition.
+        for i in (1..<writes).reversed() { node.view.value = -i }
         node.view.value = step
     }
 }
@@ -140,6 +144,10 @@ private struct Row: View {
 private struct StateUpdateBenchmark {
     @MainActor private static var activeRun: Run?
     @MainActor static func main() {
+        if ProcessInfo.processInfo.environment["SCUI_BINDINGS"] == "1" {
+            benchmarkBindings()
+            return
+        }
         Toolkit.earlySetup()
         let backend = Toolkit()
         let run = Run(backend)
