@@ -12,7 +12,7 @@ public struct State<Value>: ObservableProperty {
     private final class Storage: StateStorageProtocol {
         static var tracksReads: Bool { true }
         var value: Value
-        var didChange = Publisher()
+        let didChange = Publisher()
         var downstreamObservation: Cancellable?
 
         init(_ value: Value) {

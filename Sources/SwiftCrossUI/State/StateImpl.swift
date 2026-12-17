@@ -75,13 +75,14 @@ extension StateStorageProtocol {
     /// wrapped value is an `Optional<some ObservableObject>` and the
     /// current case has toggled.
     func postSet() {
-        // If the wrapped value is an `Optional<some ObservableObject>`
-        // then we need to observe/unobserve whenever the optional
-        // toggles between `.some` and `.none`.
-        if let value = value as? OptionalObservableObject {
-            if let innerDidChange = value.didChange, downstreamObservation == nil {
-                downstreamObservation = didChange.link(toUpstream: innerDidChange)
-            } else if value.didChange == nil, let observation = downstreamObservation {
+        // Trivial values cannot own an observable object. Avoid fetching and
+        // casting them again, without excluding type-erased optional objects.
+        if !_isPOD(Value.self), let value = value as? OptionalObservableObject {
+            if let publisher = value.didChange {
+                if downstreamObservation == nil {
+                    downstreamObservation = didChange.link(toUpstream: publisher)
+                }
+            } else if let observation = downstreamObservation {
                 observation.cancel()
                 downstreamObservation = nil
             }

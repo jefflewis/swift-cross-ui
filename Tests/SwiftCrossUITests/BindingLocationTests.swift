@@ -1,3 +1,5 @@
+import Dispatch
+import Foundation
 import Testing
 import DummyBackend
 @testable @_spi(Backends) import SwiftCrossUI
@@ -39,6 +41,76 @@ struct BindingLocationTests {
         node.view.$model.name.wrappedValue = "edited"
         await ViewGraphHelpers.environment.updateScheduler.finishTurn()
         #expect(label?.content == "edited")
+    }
+
+    @Test func optionalObjectBindingForwardsOnlyWhilePresent() {
+        final class Model: ObservableObject { let didChange = Publisher() }
+        let model = Model()
+        let state = State<Model?>(wrappedValue: nil)
+        let binding = state.projectedValue
+        var notifications = 0
+        let token = state.didChange.observe { notifications += 1 }
+        defer { token.cancel() }
+        binding.wrappedValue = model
+        model.didChange.send()
+        #expect(notifications == 2)
+        binding.wrappedValue = nil
+        model.didChange.send()
+        #expect(notifications == 3)
+    }
+
+    @Test func backgroundReadDoesNotSubscribeTheForegroundView() async {
+        let reads = StateReads()
+        // The worker only reads; the group joins before the first write.
+        nonisolated(unsafe) let background = State(wrappedValue: 0).projectedValue
+        let foreground = State(wrappedValue: 0).projectedValue
+        reads.track {
+            let group = DispatchGroup()
+            group.enter()
+            Thread.detachNewThread {
+                _ = background.wrappedValue
+                group.leave()
+            }
+            group.wait()
+            _ = foreground.wrappedValue
+        }
+        let scheduler = ViewGraphHelpers.environment.updateScheduler
+        var updates = 0
+        reads.subscribe(UIUpdate(scheduler) { updates += 1 })
+        background.wrappedValue = 1
+        await scheduler.finishTurn()
+        #expect(updates == 0)
+        foreground.wrappedValue = 1
+        await scheduler.finishTurn()
+        #expect(updates == 1)
+        withExtendedLifetime(reads) {}
+    }
+
+    @Test func nestedCapturesRestoreTheirEnclosingReader() async {
+        let outer = StateReads()
+        let inner = StateReads()
+        let parent = State(wrappedValue: 0).projectedValue
+        let child = State(wrappedValue: 0).projectedValue
+        let unrelated = State(wrappedValue: 0).projectedValue
+        outer.track {
+            inner.track { _ = child.wrappedValue }
+            _ = parent.wrappedValue
+        }
+        _ = unrelated.wrappedValue
+        var readers: [String] = []
+        let scheduler = ViewGraphHelpers.environment.updateScheduler
+        outer.subscribe(UIUpdate(scheduler) { readers.append("parent") })
+        inner.subscribe(UIUpdate(scheduler) { readers.append("child") })
+        child.wrappedValue = 1
+        await scheduler.finishTurn()
+        #expect(readers == ["child"])
+        parent.wrappedValue = 2
+        await scheduler.finishTurn()
+        #expect(readers == ["child", "parent"])
+        unrelated.wrappedValue = 3
+        await scheduler.finishTurn()
+        #expect(readers == ["child", "parent"])
+        withExtendedLifetime((outer, inner)) {}
     }
 
     @Test func optionalProjectionKeepsItsFallbackAndWritesThrough() throws {
