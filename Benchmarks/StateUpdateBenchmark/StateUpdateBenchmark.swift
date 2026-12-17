@@ -1,12 +1,10 @@
 // swift run -c release StateUpdateBenchmark
-// SCUI_BENCHMARK_VIZ=1 SCUI_DEFAULT_BACKEND=Gtk3Backend swift run -c release StateUpdateBenchmark
-// External backends can compile this file as an executable in their own package.
+// SCUI_BENCHMARK_VIZ=1 SCUI_DEFAULT_BACKEND=GtkBackend swift run -c release StateUpdateBenchmark
+// Use Gtk3Backend for GTK 3. SCUI_PREVIEW=1 leaves each result visible for a second
+// outside the timed interval. SCUI_BINDINGS=1 measures access only, without a UI.
 import Foundation
 @_spi(Backends) import SwiftCrossUI
-#if canImport(SilicaBackend)
-    import SilicaBackend
-    private typealias Toolkit = SilicaBackend
-#elseif BENCHMARK_VIZ
+#if BENCHMARK_VIZ
     import DefaultBackend
     private typealias Toolkit = DefaultBackend
 #else
@@ -20,6 +18,7 @@ private final class Run {
     let rows = Int(ProcessInfo.processInfo.environment["SCUI_ROWS"] ?? "") ?? 16
     let samples = Int(ProcessInfo.processInfo.environment["SCUI_SAMPLES"] ?? "") ?? 40
     let writes = Int(ProcessInfo.processInfo.environment["SCUI_WRITES"] ?? "") ?? 1
+    let preview = ProcessInfo.processInfo.environment["SCUI_PREVIEW"] == "1"
     let warmup = 5
     var node: ViewGraphNode<Content, Toolkit>!
     var environment: EnvironmentValues!
@@ -71,14 +70,15 @@ private final class Run {
             ]
             let json = try! JSONSerialization.data(withJSONObject: result, options: .sortedKeys)
             print("SCUI_RESULT " + String(decoding: json, as: UTF8.self))
-            if readers == rows { exit(0) }
-            readers = readers == 1 ? 2 : rows
-            step = 0
-            durations.removeAll(keepingCapacity: true)
-            // The reader set is a structural input, not part of the timed state mutation.
-            node.view.readers = readers
-            _ = node.computeLayout(proposedSize: .unspecified, environment: environment)
-            _ = node.commit()
+            if preview {
+                // Let the toolkit paint the completed case before changing the reader set.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [backend] in
+                    backend.runInMainThread { self.nextCase() }
+                }
+            } else {
+                nextCase()
+            }
+            return
         }
         if step == warmup {
             ownerBodies = 0
@@ -88,11 +88,24 @@ private final class Run {
         }
         step += 1
         pending = Set(0..<readers)
+        let binding = node.view.$value
         started = DispatchTime.now().uptimeNanoseconds
         // Only the final value can acknowledge this step. Intermediate writes
         // exercise merging without ever satisfying the completion condition.
-        for i in (1..<writes).reversed() { node.view.value = -i }
-        node.view.value = step
+        for i in (1..<writes).reversed() { binding.wrappedValue = -i }
+        binding.wrappedValue = step
+    }
+
+    func nextCase() {
+        if readers == rows { exit(0) }
+        readers = readers == 1 ? 2 : rows
+        step = 0
+        durations.removeAll(keepingCapacity: true)
+        // The reader set is a structural input, not part of the timed state mutation.
+        node.view.readers = readers
+        _ = node.computeLayout(proposedSize: .unspecified, environment: environment)
+        _ = node.commit()
+        advance()
     }
 }
 
@@ -156,7 +169,7 @@ private struct StateUpdateBenchmark {
             fatalError("Not all bound rows committed within 60 seconds")
         }
         backend.runMainLoop { run.start() }
-        #if !BENCHMARK_VIZ && !canImport(SilicaBackend)
+        #if !BENCHMARK_VIZ
             dispatchMain()
         #endif
     }
