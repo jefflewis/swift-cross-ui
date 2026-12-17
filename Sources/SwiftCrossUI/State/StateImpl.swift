@@ -34,49 +34,8 @@ struct StateImpl<Storage: StateStorageProtocol> {
     }
 
     var wrappedValue: Storage.Value {
-        get { storage.value }
-        nonmutating set {
-            storage.value = newValue
-            storage.postSet()
-        }
-    }
-
-    var projectedValue: Binding<Storage.Value> {
-        // Specifically link the binding to the inner storage instead of the
-        // outer box which changes with each view update.
-        let storage = storage
-        return Binding(
-            get: { storage.value },
-            set: { newValue in
-                storage.value = newValue
-                storage.postSet()
-            }
-        )
-    }
-
-    /// Like ``wrappedValue``'s getter, but also records the read for
-    /// ``StateReads`` if one is currently tracking.
-    var trackedValue: Storage.Value {
-        let storage = storage
-        recordStateRead(storage.didChange)
-        return storage.value
-    }
-
-    /// Like ``projectedValue``, but every `get` through the binding (or any
-    /// binding derived from it) records the read for ``StateReads`` if one is
-    /// tracking at that moment. Writes are never recorded.
-    var trackedProjectedValue: Binding<Storage.Value> {
-        let storage = storage
-        return Binding(
-            get: {
-                recordStateRead(storage.didChange)
-                return storage.value
-            },
-            set: { newValue in
-                storage.value = newValue
-                storage.postSet()
-            }
-        )
+        get { storage.wrappedValue }
+        nonmutating set { storage.wrappedValue = newValue }
     }
 
     func update(with environment: EnvironmentValues, previousValue: Self?) {
@@ -86,14 +45,27 @@ struct StateImpl<Storage: StateStorageProtocol> {
     }
 }
 
-protocol StateStorageProtocol: AnyObject {
-    associatedtype Value
+protocol StateStorageProtocol: BindingLocation {
+    static var tracksReads: Bool { get }
     var value: Value { get set }
     var didChange: Publisher { get }
     var downstreamObservation: Cancellable? { get set }
 }
 
 extension StateStorageProtocol {
+    static var tracksReads: Bool { false }
+
+    var wrappedValue: Value {
+        get {
+            if Self.tracksReads { recordStateRead(didChange) }
+            return value
+        }
+        set {
+            value = newValue
+            postSet()
+        }
+    }
+
     /// Call this to publish an observation to all observers after
     /// setting a new value. This isn't in a `didSet` property accessor
     /// because we want more granular control over when it does and

@@ -44,16 +44,7 @@ public final class Published<Value>: ObservableObject, PublishedMarkerProtocol {
     private var upstreamLinkCancellable: Cancellable?
 
     /// A binding to the inner value.
-    public var projectedValue: Binding<Value> {
-        Binding(
-            get: {
-                self.wrappedValue
-            },
-            set: { newValue in
-                self.wrappedValue = newValue
-            }
-        )
-    }
+    public var projectedValue: Binding<Value> { Binding(location: self) }
 
     /// The underlying wrapped value.
     public var wrappedValue: Value {
@@ -111,6 +102,8 @@ public final class Published<Value>: ObservableObject, PublishedMarkerProtocol {
         }
     }
 }
+
+extension Published: BindingLocation {}
 
 extension Published: Codable where Value: Codable {
     public convenience init(from decoder: Decoder) throws {

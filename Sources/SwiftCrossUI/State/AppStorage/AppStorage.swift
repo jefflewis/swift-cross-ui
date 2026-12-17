@@ -79,7 +79,7 @@ public struct AppStorage<Value: Codable & Sendable>: ObservableProperty {
         nonmutating set { implementation.wrappedValue = newValue }
     }
 
-    public var projectedValue: Binding<Value> { implementation.projectedValue }
+    public var projectedValue: Binding<Value> { Binding(location: storage) }
 
     public init(
         wrappedValue defaultValue: Value,

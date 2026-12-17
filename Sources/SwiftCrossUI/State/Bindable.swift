@@ -84,19 +84,27 @@ import Foundation
     }
 }
 
+private final class ReferenceLocation<Root: AnyObject, Value>: BindingLocation {
+    let root: Root
+    let keyPath: ReferenceWritableKeyPath<Root, Value>
+
+    init(_ root: Root, _ keyPath: ReferenceWritableKeyPath<Root, Value>) {
+        self.root = root
+        self.keyPath = keyPath
+    }
+
+    var wrappedValue: Value {
+        get { root[keyPath: keyPath] }
+        set { root[keyPath: keyPath] = newValue }
+    }
+}
+
 extension Bindable where Value: AnyObject {
     /// Returns a binding for the writable property at the supplied key path.
     public subscript<Subject>(dynamicMember keyPath: ReferenceWritableKeyPath<Value, Subject>)
         -> Binding<Subject>
     {
-        Binding(
-            get: {
-                wrappedValue[keyPath: keyPath]
-            },
-            set: { newValue in
-                wrappedValue[keyPath: keyPath] = newValue
-            }
-        )
+        Binding(location: ReferenceLocation(wrappedValue, keyPath))
     }
 
     /// Creates a bindable wrapper around an observable object.

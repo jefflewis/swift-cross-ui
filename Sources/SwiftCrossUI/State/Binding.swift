@@ -1,3 +1,40 @@
+/// A projection retains its source of truth, not the transient view or state box.
+@usableFromInline
+protocol BindingLocation<Value>: AnyObject {
+    associatedtype Value
+    var wrappedValue: Value { get set }
+}
+
+private final class CustomLocation<Value>: BindingLocation {
+    let getValue: () -> Value
+    let setValue: (Value) -> Void
+
+    init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
+        getValue = get
+        setValue = set
+    }
+
+    var wrappedValue: Value {
+        get { getValue() }
+        set { setValue(newValue) }
+    }
+}
+
+private final class MemberLocation<Root, Value>: BindingLocation {
+    let base: Binding<Root>
+    let keyPath: WritableKeyPath<Root, Value>
+
+    init(_ base: Binding<Root>, _ keyPath: WritableKeyPath<Root, Value>) {
+        self.base = base
+        self.keyPath = keyPath
+    }
+
+    var wrappedValue: Value {
+        get { base.wrappedValue[keyPath: keyPath] }
+        set { base.wrappedValue[keyPath: keyPath] = newValue }
+    }
+}
+
 /// A value that can read and write a value owned by a source of truth.
 ///
 /// You can create a binding in several different ways:
@@ -22,24 +59,15 @@
 ///   )
 ///   ```
 ///
-/// That last one reveals something important about bindings: while they can be
-/// thought of as writable references to their sources of truth, in reality
-/// they're nothing more than getter-setter pairs. A binding can have any
-/// arbitrary getter and setter, and the two functions don't even have to be
-/// related. However, SwiftCrossUI's reactivity relies on a binding's getter
-/// and setter acting in a consistent manner; see  ``init(get:set:)`` for more
-/// info.
+/// Prefer `$state` or `$state.member` when binding existing storage. Use
+/// ``init(get:set:)`` for custom behavior without a writable key path.
 @dynamicMemberLookup
 @propertyWrapper
 public struct Binding<Value> {
     /// The binding's wrapped value.
-    public var wrappedValue: Value {
-        get {
-            getValue()
-        }
-        nonmutating set {
-            setValue(newValue)
-        }
+    @inlinable public var wrappedValue: Value {
+        get { location.wrappedValue }
+        nonmutating set { location.wrappedValue = newValue }
     }
 
     /// The binding itself.
@@ -50,10 +78,11 @@ public struct Binding<Value> {
         self
     }
 
-    /// The stored getter.
-    private let getValue: () -> Value
-    /// The stored setter.
-    private let setValue: (Value) -> Void
+    @usableFromInline let location: any BindingLocation<Value>
+
+    init(location: any BindingLocation<Value>) {
+        self.location = location
+    }
 
     /// Creates a binding with a custom getter and setter.
     ///
@@ -71,8 +100,7 @@ public struct Binding<Value> {
     ///   - get: The binding's getter.
     ///   - set: The binding's setter.
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
-        self.getValue = get
-        self.setValue = set
+        location = CustomLocation(get: get, set: set)
     }
 
     /// Converts a `Binding<Value?>` into a `Binding<Value>?`, returning `nil`
@@ -100,16 +128,7 @@ public struct Binding<Value> {
     /// - Parameter keyPath: A key path from this binding's value type.
     /// - Returns: A binding to the property referenced by `keyPath`.
     public subscript<T>(dynamicMember keyPath: WritableKeyPath<Value, T>) -> Binding<T> {
-        get {
-            Binding<T>(
-                get: {
-                    self.wrappedValue[keyPath: keyPath]
-                },
-                set: { newValue in
-                    self.wrappedValue[keyPath: keyPath] = newValue
-                }
-            )
-        }
+        Binding<T>(location: MemberLocation(self, keyPath))
     }
 
     /// Returns a new binding that will perform an action whenever it is used to set
@@ -120,9 +139,9 @@ public struct Binding<Value> {
     ///   setting it.
     public func onChange(_ action: @escaping (Value) -> Void) -> Binding<Value> {
         return Binding<Value>(
-            get: getValue,
+            get: { self.wrappedValue },
             set: { newValue in
-                self.setValue(newValue)
+                self.wrappedValue = newValue
                 action(newValue)
             }
         )

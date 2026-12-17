@@ -10,6 +10,7 @@ import ObservationPolyfillCore
 @propertyWrapper
 public struct State<Value>: ObservableProperty {
     private final class Storage: StateStorageProtocol {
+        static var tracksReads: Bool { true }
         var value: Value
         var didChange = Publisher()
         var downstreamObservation: Cancellable?
@@ -26,12 +27,12 @@ public struct State<Value>: ObservableProperty {
 
     /// Accesses the underlying value of this `State`.
     public var wrappedValue: Value {
-        get { implementation.trackedValue }
+        get { implementation.wrappedValue }
         nonmutating set { implementation.wrappedValue = newValue }
     }
 
     /// Returns a ``Binding`` to this state.
-    public var projectedValue: Binding<Value> { implementation.trackedProjectedValue }
+    public var projectedValue: Binding<Value> { Binding(location: storage) }
 
     /// Creates a `State` given an initial value.
     ///

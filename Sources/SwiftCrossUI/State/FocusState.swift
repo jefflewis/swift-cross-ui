@@ -28,13 +28,13 @@ public struct FocusState<Value: Hashable>: ObservableProperty {
     public var projectedValue: FocusState.Binding {
         return FocusState.Binding(
             get: {
-                implementation.projectedValue.wrappedValue
+                implementation.wrappedValue
             },
             set: { newValue in
-                implementation.projectedValue.wrappedValue = newValue
+                implementation.wrappedValue = newValue
             },
             reset: {
-                implementation.projectedValue.wrappedValue = emptyState
+                implementation.wrappedValue = emptyState
             }
         )
     }
